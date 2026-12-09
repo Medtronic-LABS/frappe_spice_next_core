@@ -7,6 +7,7 @@
  "engine": "InnoDB",
  "field_order": [
   "user",
+  "min_app_version_code",
   "min_app_version",
   "selected_language",
   "ai_feature"
@@ -22,11 +23,19 @@
    "description": "External mobile-app/device user id (from the JWT `sub` claim). This is NOT a Link to Frappe User — mobile-app users have no corresponding Frappe User record."
   },
   {
+   "fieldname": "min_app_version_code",
+   "fieldtype": "Int",
+   "label": "Min App Version Code (Override)",
+   "default": "0",
+   "non_negative": 1,
+   "description": "Per-user override of Spice Settings > Minimum App Version Code, e.g. to let a QA account keep an older build (set 1). 0 = use the system default."
+  },
+  {
    "fieldname": "min_app_version",
    "fieldtype": "Data",
-   "label": "Min App Version (Override)",
+   "label": "Min App Version Name (Override)",
    "default": "",
-   "description": "Per-user override of Spice Settings > Minimum App Version. Leave blank to use the system default."
+   "description": "Per-user override of Spice Settings > Minimum App Version Name. Leave blank to use the system default."
   },
   {
    "fieldname": "selected_language",
@@ -46,7 +55,7 @@
  ],
  "issingle": 0,
  "links": [],
- "modified": "2026-07-03 00:00:00.000000",
+ "modified": "2026-12-09 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Spice Next Core",
  "name": "User App Control",

@@ -21,7 +21,9 @@
   "remote_auth_client_tag",
   "tab_mobile_ai_controls",
   "app_version_control_section",
+  "min_app_version_code",
   "min_app_version",
+  "latest_app_version_code",
   "latest_app_version",
   "column_break_avc_1",
   "default_language",
@@ -148,16 +150,32 @@
    "label": "App Version Control"
   },
   {
+   "fieldname": "min_app_version_code",
+   "fieldtype": "Int",
+   "label": "Minimum App Version Code",
+   "default": "0",
+   "non_negative": 1,
+   "description": "Build number (Android versionCode, the number after + in pubspec, e.g. 18). Phones on a lower build must update before they can log in. 0 = no minimum. Fallback when a user has no override in User App Control."
+  },
+  {
    "fieldname": "min_app_version",
    "fieldtype": "Data",
-   "label": "Minimum App Version",
-   "description": "System-wide minimum mobile app version, e.g. 1.4.0. Fallback when a user has no override in User App Control."
+   "label": "Minimum App Version Name",
+   "description": "Version name shown to the user in the update message, e.g. 1.1.3. Fallback when a user has no override in User App Control."
+  },
+  {
+   "fieldname": "latest_app_version_code",
+   "fieldtype": "Int",
+   "label": "Latest App Version Code",
+   "default": "0",
+   "non_negative": 1,
+   "description": "Build number of the latest release. Phones on a lower build (but at or above the minimum) get an optional update prompt. 0 = no prompt."
   },
   {
    "fieldname": "latest_app_version",
    "fieldtype": "Data",
-   "label": "Latest App Version",
-   "description": "Latest available mobile app version, e.g. 1.6.2. No per-user override exists for this value."
+   "label": "Latest App Version Name",
+   "description": "Version name of the latest release shown in the optional update prompt, e.g. 1.1.4. No per-user override exists for this value."
   },
   {
    "fieldname": "column_break_avc_1",
@@ -303,7 +321,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-06-09 00:00:00.000000",
+ "modified": "2026-12-09 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Spice Next Core",
  "name": "Spice Settings",
