@@ -26,7 +26,9 @@ Request:
 
 Response (Frappe wraps in {"message": ...}):
   {
+    "minAppVersionCode": 18,
     "minAppVersion": "1.4.0",
+    "latestAppVersionCode": 21,
     "latestAppVersion": "1.6.2",
     "language": "bn",
     "AIFeature": true,
@@ -51,9 +53,14 @@ Response (Frappe wraps in {"message": ...}):
   }
 
 Override rules:
-  - latestAppVersion always comes from Spice Settings (no per-user override).
-  - minAppVersion / language: per-user value from User App Control wins if
-    non-empty, else the Spice Settings system-level value.
+  - *AppVersionCode is the build number (Android versionCode) the app compares;
+    *AppVersion is the version name it shows in the update message. A code of
+    0 means not set (no forced / optional update).
+  - latestAppVersionCode / latestAppVersion always come from Spice Settings
+    (no per-user override).
+  - minAppVersionCode / minAppVersion / language: per-user value from User App
+    Control wins if non-empty (non-zero for the code), else the Spice Settings
+    system-level value.
   - AIFeature: if a User App Control row exists for the caller, its
     ai_feature value (0 or 1) always wins; otherwise Spice Settings'
     ai_feature_enabled is used.
@@ -66,6 +73,7 @@ Override rules:
 
 import frappe
 
+from spice_next_core.api.app_version_policy import merge_version_policy
 from spice_next_core.auth.decorators import current_remote_user_id, whitelist
 
 
@@ -74,22 +82,17 @@ def get_controls():
 	user_id = current_remote_user_id()
 
 	settings = frappe.get_single("Spice Settings")
-	min_app_version = settings.min_app_version or ""
-	latest_app_version = settings.latest_app_version or ""
 	language = settings.default_language or ""
 	ai_feature = bool(settings.ai_feature_enabled)
 
 	override = _get_user_override(user_id)
 	if override:
-		if override.get("min_app_version"):
-			min_app_version = override["min_app_version"]
 		if override.get("selected_language"):
 			language = override["selected_language"]
 		ai_feature = bool(override.get("ai_feature"))
 
 	return {
-		"minAppVersion": min_app_version,
-		"latestAppVersion": latest_app_version,
+		**merge_version_policy(settings, override),
 		"language": language,
 		"AIFeature": ai_feature,
 		"aiWidgets": _ai_widgets(settings),
@@ -128,6 +131,6 @@ def _get_user_override(user_id):
 	return frappe.db.get_value(
 		"User App Control",
 		user_id,
-		["min_app_version", "selected_language", "ai_feature"],
+		["min_app_version_code", "min_app_version", "selected_language", "ai_feature"],
 		as_dict=True,
 	)

@@ -6,6 +6,7 @@ style of tests/test_auth.py.
 
 import unittest
 
+from spice_next_core.api.app_version_policy import merge_version_policy
 from spice_next_core.auth.jwt_token_validator import JWTDecodeError, JWTTokenValidator
 
 
@@ -107,6 +108,61 @@ class TestControlsOverrideMerge(unittest.TestCase):
         self.assertEqual(result["minAppVersion"], "1.4.0")  # falls back, override was blank
         self.assertEqual(result["language"], "bn")           # overridden
         self.assertFalse(result["AIFeature"])                 # row exists -> its value wins
+
+
+class TestMergeVersionPolicy(unittest.TestCase):
+    """Runs the real api/app_version_policy.merge_version_policy (no DB needed)."""
+
+    SETTINGS = {
+        "min_app_version_code": 18,
+        "min_app_version": "1.1.3",
+        "latest_app_version_code": 21,
+        "latest_app_version": "1.1.5",
+    }
+
+    def test_no_override_uses_system_values(self):
+        self.assertEqual(
+            merge_version_policy(self.SETTINGS, None),
+            {
+                "minAppVersionCode": 18,
+                "minAppVersion": "1.1.3",
+                "latestAppVersionCode": 21,
+                "latestAppVersion": "1.1.5",
+            },
+        )
+
+    def test_user_override_lowers_minimum(self):
+        result = merge_version_policy(
+            self.SETTINGS, {"min_app_version_code": 1, "min_app_version": "1.0.0"}
+        )
+        self.assertEqual(result["minAppVersionCode"], 1)
+        self.assertEqual(result["minAppVersion"], "1.0.0")
+        self.assertEqual(result["latestAppVersionCode"], 21)  # never overridden
+
+    def test_zero_or_blank_override_falls_back(self):
+        result = merge_version_policy(
+            self.SETTINGS, {"min_app_version_code": 0, "min_app_version": ""}
+        )
+        self.assertEqual(result["minAppVersionCode"], 18)
+        self.assertEqual(result["minAppVersion"], "1.1.3")
+
+    def test_unset_settings_read_as_zero_and_blank(self):
+        self.assertEqual(
+            merge_version_policy({}, None),
+            {
+                "minAppVersionCode": 0,
+                "minAppVersion": "",
+                "latestAppVersionCode": 0,
+                "latestAppVersion": "",
+            },
+        )
+
+    def test_bad_code_values_read_as_zero(self):
+        result = merge_version_policy(
+            {"min_app_version_code": "abc", "latest_app_version_code": -5}, None
+        )
+        self.assertEqual(result["minAppVersionCode"], 0)
+        self.assertEqual(result["latestAppVersionCode"], 0)
 
 
 class TestAiWidgetsAndVadTuning(unittest.TestCase):
