@@ -60,7 +60,10 @@ Override rules:
     (no per-user override).
   - minAppVersionCode / minAppVersion / language: per-user value from User App
     Control wins if non-empty (non-zero for the code), else the Spice Settings
-    system-level value.
+    system-level value. The override's minAppVersion is used only together with
+    its code, so a row never pairs the system code with its own name.
+  - Spice Settings and User App Control validate the codes on save (minimum not
+    above latest, a name for every set code); see api/app_version_policy.py.
   - AIFeature: if a User App Control row exists for the caller, its
     ai_feature value (0 or 1) always wins; otherwise Spice Settings'
     ai_feature_enabled is used.

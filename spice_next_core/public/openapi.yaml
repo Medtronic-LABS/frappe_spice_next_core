@@ -1064,8 +1064,27 @@ paths:
                   message:
                     type: object
                     properties:
-                      minAppVersion: { type: string, example: "1.4.0" }
-                      latestAppVersion: { type: string, example: "1.6.2" }
+                      minAppVersionCode:
+                        type: integer
+                        example: 18
+                        description: >-
+                          Minimum build number (Android versionCode). A phone on a
+                          lower build must update before it can log in. 0 = not set.
+                          A User App Control row can override it for one user.
+                      minAppVersion:
+                        type: string
+                        example: "1.4.0"
+                        description: Version name for minAppVersionCode, shown in the update message.
+                      latestAppVersionCode:
+                        type: integer
+                        example: 21
+                        description: >-
+                          Build number of the latest release. A phone below it (but at
+                          or above the minimum) gets an optional update prompt. 0 = not set.
+                      latestAppVersion:
+                        type: string
+                        example: "1.6.2"
+                        description: Version name for latestAppVersionCode, shown in the update prompt.
                       language: { type: string, example: en }
                       AIFeature: { type: boolean }
         "401":

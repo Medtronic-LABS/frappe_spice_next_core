@@ -1,12 +1,20 @@
 """
-Unit tests for spice_next_core.auth.jwt_token_validator and the override-merge
-logic in api/controls.py. Pure Python — no Frappe DB required, matching the
-style of tests/test_auth.py.
+Unit tests for spice_next_core.auth.jwt_token_validator, api/controls.get_controls
+and api/app_version_policy. No Frappe DB required: get_controls runs with
+Spice Settings and the User App Control lookup patched, matching the style of
+tests/test_auth.py.
 """
 
+import inspect
 import unittest
+from unittest import mock
 
-from spice_next_core.api.app_version_policy import merge_version_policy
+from spice_next_core.api import controls
+from spice_next_core.api.app_version_policy import (
+    merge_version_policy,
+    override_errors,
+    version_settings_errors,
+)
 from spice_next_core.auth.jwt_token_validator import JWTDecodeError, JWTTokenValidator
 
 
@@ -48,66 +56,95 @@ class TestJWTTokenValidator(unittest.TestCase):
             self.validator.extract_user_id("Bearer not-a-jwt")
 
 
-class TestControlsOverrideMerge(unittest.TestCase):
-    """Mirrors the merge logic in api/controls.get_controls without DB access."""
+class _Doc(dict):
+    """Stands in for a Frappe Document: attribute access plus .get()."""
 
-    @staticmethod
-    def _merge(settings, override):
-        min_app_version = settings["min_app_version"]
-        latest_app_version = settings["latest_app_version"]
-        language = settings["default_language"]
-        ai_feature = bool(settings["ai_feature_enabled"])
-        if override:
-            if override.get("min_app_version"):
-                min_app_version = override["min_app_version"]
-            if override.get("selected_language"):
-                language = override["selected_language"]
-            ai_feature = bool(override.get("ai_feature"))
-        return {
-            "minAppVersion": min_app_version,
-            "latestAppVersion": latest_app_version,
-            "language": language,
-            "AIFeature": ai_feature,
-        }
+    def __getattr__(self, name):
+        return self.get(name)
 
-    def test_no_override_uses_system_defaults(self):
-        settings = {
-            "min_app_version": "1.4.0",
-            "latest_app_version": "1.6.2",
-            "default_language": "en",
-            "ai_feature_enabled": 0,
-        }
-        result = self._merge(settings, None)
+
+SETTINGS = {
+    "min_app_version_code": 18,
+    "min_app_version": "1.4.0",
+    "latest_app_version_code": 21,
+    "latest_app_version": "1.6.2",
+    "default_language": "en",
+    "ai_feature_enabled": 0,
+    "step1_summary_enabled": 1,
+    "step1_asr_enabled": 1,
+    "step2_asr_enabled": 1,
+    "step3_summary_enabled": 1,
+    "step3_referral_alert_enabled": 1,
+    "step3_whatsapp_enabled": 1,
+    "vad_enter_margin_db": 9,
+    "vad_sustain_margin_db": 6,
+    "vad_floor_ceiling_dbfs": -35,
+    "vad_floor_alpha": 0.08,
+    "vad_bootstrap_ms": 500,
+    "vad_debounce_ms": 180,
+    "vad_hangover_ms": 700,
+    "vad_preroll_ms": 350,
+}
+
+
+class TestGetControls(unittest.TestCase):
+    """Runs the real api/controls.get_controls with Frappe access patched."""
+
+    def _call(self, override=None, settings=None):
+        doc = _Doc({**SETTINGS, **(settings or {})})
+        raw = inspect.unwrap(controls.get_controls)  # past whitelist + remote auth
+        with mock.patch.object(controls, "current_remote_user_id", return_value="u-1"), \
+                mock.patch.object(controls.frappe, "get_single", return_value=doc) as single, \
+                mock.patch.object(controls, "_get_user_override", return_value=override) as lookup:
+            result = raw()
+        single.assert_called_once_with("Spice Settings")
+        lookup.assert_called_once_with("u-1")
+        return result
+
+    def test_no_override_uses_system_values(self):
+        result = self._call()
+        self.assertEqual(result["minAppVersionCode"], 18)
         self.assertEqual(result["minAppVersion"], "1.4.0")
+        self.assertEqual(result["latestAppVersionCode"], 21)
+        self.assertEqual(result["latestAppVersion"], "1.6.2")
         self.assertEqual(result["language"], "en")
         self.assertFalse(result["AIFeature"])
+        self.assertTrue(all(result["aiWidgets"].values()))
+        self.assertEqual(result["vadTuning"]["preRollMs"], 350)
 
     def test_full_override_wins(self):
-        settings = {
-            "min_app_version": "1.4.0",
-            "latest_app_version": "1.6.2",
-            "default_language": "en",
-            "ai_feature_enabled": 0,
-        }
-        override = {"min_app_version": "1.5.0", "selected_language": "bn", "ai_feature": 1}
-        result = self._merge(settings, override)
-        self.assertEqual(result["minAppVersion"], "1.5.0")
+        result = self._call({
+            "min_app_version_code": 1,
+            "min_app_version": "1.0.0",
+            "selected_language": "bn",
+            "ai_feature": 1,
+        })
+        self.assertEqual(result["minAppVersionCode"], 1)
+        self.assertEqual(result["minAppVersion"], "1.0.0")
         self.assertEqual(result["language"], "bn")
         self.assertTrue(result["AIFeature"])
-        self.assertEqual(result["latestAppVersion"], "1.6.2")  # never overridden
+        self.assertEqual(result["latestAppVersionCode"], 21)  # never overridden
+        self.assertEqual(result["latestAppVersion"], "1.6.2")
 
     def test_partial_override_falls_back_per_field(self):
-        settings = {
-            "min_app_version": "1.4.0",
-            "latest_app_version": "1.6.2",
-            "default_language": "en",
-            "ai_feature_enabled": 0,
-        }
-        override = {"min_app_version": "", "selected_language": "bn", "ai_feature": 0}
-        result = self._merge(settings, override)
-        self.assertEqual(result["minAppVersion"], "1.4.0")  # falls back, override was blank
-        self.assertEqual(result["language"], "bn")           # overridden
-        self.assertFalse(result["AIFeature"])                 # row exists -> its value wins
+        result = self._call({
+            "min_app_version_code": 0,
+            "min_app_version": "",
+            "selected_language": "bn",
+            "ai_feature": 0,
+        })
+        self.assertEqual(result["minAppVersionCode"], 18)  # blank -> system
+        self.assertEqual(result["minAppVersion"], "1.4.0")
+        self.assertEqual(result["language"], "bn")         # overridden
+        self.assertFalse(result["AIFeature"])               # row exists -> its value wins
+
+    def test_unset_codes_are_zero(self):
+        result = self._call(settings={
+            "min_app_version_code": 0, "min_app_version": "",
+            "latest_app_version_code": 0, "latest_app_version": "",
+        })
+        self.assertEqual(result["minAppVersionCode"], 0)
+        self.assertEqual(result["latestAppVersionCode"], 0)
 
 
 class TestMergeVersionPolicy(unittest.TestCase):
@@ -157,12 +194,69 @@ class TestMergeVersionPolicy(unittest.TestCase):
             },
         )
 
+    def test_name_only_override_keeps_the_system_pair(self):
+        result = merge_version_policy(self.SETTINGS, {"min_app_version": "1.0.0"})
+        self.assertEqual(result["minAppVersionCode"], 18)
+        self.assertEqual(result["minAppVersion"], "1.1.3")
+
+    def test_code_only_override_keeps_the_system_name(self):
+        result = merge_version_policy(self.SETTINGS, {"min_app_version_code": 1})
+        self.assertEqual(result["minAppVersionCode"], 1)
+        self.assertEqual(result["minAppVersion"], "1.1.3")
+
     def test_bad_code_values_read_as_zero(self):
         result = merge_version_policy(
             {"min_app_version_code": "abc", "latest_app_version_code": -5}, None
         )
         self.assertEqual(result["minAppVersionCode"], 0)
         self.assertEqual(result["latestAppVersionCode"], 0)
+
+
+class TestVersionValidation(unittest.TestCase):
+    """The Spice Settings / User App Control validate() rules."""
+
+    VALID = {
+        "min_app_version_code": 18,
+        "min_app_version": "1.1.3",
+        "latest_app_version_code": 21,
+        "latest_app_version": "1.1.5",
+    }
+
+    def test_valid_settings_pass(self):
+        self.assertEqual(version_settings_errors(self.VALID), [])
+
+    def test_unset_codes_pass(self):
+        self.assertEqual(version_settings_errors({}), [])
+
+    def test_minimum_above_latest_is_rejected(self):
+        errors = version_settings_errors({**self.VALID, "min_app_version_code": 180})
+        self.assertEqual(len(errors), 1)
+        self.assertIn("180", errors[0])
+
+    def test_minimum_without_latest_passes(self):
+        settings = {**self.VALID, "latest_app_version_code": 0, "latest_app_version": ""}
+        self.assertEqual(version_settings_errors(settings), [])
+
+    def test_equal_minimum_and_latest_pass(self):
+        settings = {**self.VALID, "latest_app_version_code": 18}
+        self.assertEqual(version_settings_errors(settings), [])
+
+    def test_code_without_name_is_rejected(self):
+        settings = {**self.VALID, "min_app_version": " ", "latest_app_version": ""}
+        self.assertEqual(len(version_settings_errors(settings)), 2)
+
+    def test_override_name_without_code_is_rejected(self):
+        self.assertEqual(
+            len(override_errors({"min_app_version": "1.0.0", "min_app_version_code": 0})),
+            1,
+        )
+
+    def test_override_code_alone_passes(self):
+        # The documented QA exemption: code 1, no name needed.
+        self.assertEqual(override_errors({"min_app_version_code": 1}), [])
+
+    def test_empty_override_passes(self):
+        self.assertEqual(override_errors({}), [])
 
 
 class TestAiWidgetsAndVadTuning(unittest.TestCase):
